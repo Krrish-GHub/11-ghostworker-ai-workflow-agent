@@ -1,0 +1,139 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>GhostWorker — AI Workflow Learning Agent</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      --canvas: oklch(0.145 0.008 215);
+      --surface: oklch(0.185 0.010 215);
+      --well: oklch(0.120 0.006 215);
+      --border: oklch(0.295 0.012 215);
+      --border-strong: oklch(0.390 0.014 215);
+      --text: oklch(0.955 0.004 215);
+      --text-muted: oklch(0.735 0.010 215);
+      --accent: oklch(0.700 0.155 200);
+      --accent-ink: oklch(0.145 0.020 200);
+      --ok: oklch(0.720 0.150 155);
+      --warn: oklch(0.780 0.150 75);
+      --ease-press: cubic-bezier(0.16, 1, 0.3, 1);
+    }
+    * { box-sizing: border-box; font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
+    body { margin: 0; background: var(--canvas); color: var(--text); padding: 1.5rem; line-height: 1.5; }
+    .wrap { max-width: 66rem; margin: 0 auto; }
+    header { display: flex; justify-content: space-between; align-items: flex-start; gap: 1rem; margin-bottom: 1.25rem; flex-wrap: wrap; }
+    h1 { margin: 0; font-size: 1.5rem; font-weight: 700; letter-spacing: -0.02em; }
+    .sub { color: var(--text-muted); font-size: 0.9375rem; margin-top: 0.25rem; max-width: 65ch; }
+    .controls { display: flex; gap: 0.5rem; flex-wrap: wrap; align-items: center; }
+    button, select {
+      min-height: 44px; padding: 0.5rem 0.875rem; border-radius: 8px; font-size: 1rem; font-weight: 600;
+      background: var(--surface); color: var(--text); border: 1px solid var(--border); cursor: pointer;
+      transition: background-color 140ms ease, border-color 140ms ease, transform 160ms var(--ease-press);
+    }
+    button.primary { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); font-weight: 700; }
+    @media (hover: hover) and (pointer: fine) {
+      button:hover, select:hover { border-color: var(--border-strong); background: oklch(0.220 0.012 215); }
+      button.primary:hover { background: color-mix(in srgb, var(--accent), #000 10%); }
+    }
+    button:active { transform: scale(0.97); }
+    button:focus-visible, select:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+    .grid { display: grid; grid-template-columns: 28rem minmax(0, 1fr); gap: 1rem; }
+    @media (max-width: 52rem) { .grid { grid-template-columns: 1fr; } }
+    .card { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 1rem; }
+    .label { color: var(--text-muted); font-size: 0.8125rem; font-weight: 500; margin-bottom: 0.5rem; }
+    img { display: block; width: 100%; border-radius: 6px; border: 1px solid var(--border); background: var(--well); }
+    .row { display: flex; justify-content: space-between; align-items: center; gap: 0.5rem; padding: 0.5rem 0; border-bottom: 1px solid var(--border); font-size: 0.875rem; font-variant-numeric: tabular-nums; }
+    .badge { display: inline-block; padding: 0.15rem 0.5rem; border-radius: 999px; font-size: 0.75rem; font-weight: 700; }
+    .MATCHED { background: oklch(0.230 0.045 155); color: var(--ok); }
+    .DRIFT_HEALED { background: oklch(0.250 0.055 75); color: var(--warn); }
+    @media (prefers-reduced-motion: reduce) {
+      button, select { transition: background-color 140ms ease, border-color 140ms ease; }
+      button:active { transform: none; }
+    }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <div>
+        <h1>GhostWorker — AI Workflow Learning &amp; Drift Agent</h1>
+        <p class="sub">Observes demonstrations, grounds screen elements visually, executes repetitive batches, and self-heals when UI layouts change.</p>
+      </div>
+      <div class="controls">
+        <select id="uiVer" aria-label="Target UI Version" onchange="switchScreen()">
+          <option value="v1">Target App: v1 (Baseline)</option>
+          <option value="v2">Target App: v2 (Redesigned UI)</option>
+        </select>
+        <button class="primary" onclick="observeDemo()">1. Observe Demo (v1)</button>
+        <button onclick="checkDrift()">2. Detect UI Drift</button>
+        <button onclick="executeBatch()">3. Execute 3-Row Batch</button>
+      </div>
+    </header>
+
+    <div id="status" style="min-height:1.25rem;color:var(--text-muted);font-size:0.875rem;margin-bottom:0.75rem;" aria-live="polite">Initializing GhostWorker...</div>
+
+    <div class="grid">
+      <div class="card">
+        <div class="label">Live Screen Vision (Target Application)</div>
+        <img id="screenImg" alt="Target application screen state" />
+      </div>
+      <div class="card">
+        <div class="label">Learned Workflow &amp; Drift Self-Healing Log</div>
+        <div id="panelContent"></div>
+      </div>
+    </div>
+  </div>
+  <script>
+    let screens = { v1: '', v2: '' };
+
+    async function init() {
+      const res = await fetch('/api/state');
+      const d = await res.json();
+      screens.v1 = d.screen_v1;
+      screens.v2 = d.screen_v2;
+      switchScreen();
+      await observeDemo();
+    }
+
+    function switchScreen() {
+      const v = document.getElementById('uiVer').value;
+      document.getElementById('screenImg').src = screens[v] || '';
+    }
+
+    async function observeDemo() {
+      const res = await fetch('/api/observe', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ version: 'v1' }) });
+      const d = await res.json();
+      document.getElementById('status').textContent = `Learned ${d.learned_count} workflow steps from ${d.source_version} demonstration.`;
+      document.getElementById('panelContent').innerHTML = d.steps.map((s, i) =>
+        `<div class="row"><span>#${i + 1} <strong>${s.action.toUpperCase()}</strong> → ${s.label}</span><span>[${s.box.join(', ')}]</span></div>`
+      ).join('');
+    }
+
+    async function checkDrift() {
+      const version = document.getElementById('uiVer').value;
+      const res = await fetch('/api/drift', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ version }) });
+      const d = await res.json();
+      document.getElementById('status').textContent = d.drifted
+        ? `UI change detected on ${version}: elements moved/renamed — semantic re-grounding active.`
+        : `No UI drift on ${version}: all visual signatures match.`;
+      document.getElementById('panelContent').innerHTML = (d.findings || []).map(f =>
+        `<div class="row"><span>${f.expected_label} → ${f.live_label} (sim ${f.coord_similarity})</span><span class="badge ${f.status}">${f.status}</span></div>`
+      ).join('');
+    }
+
+    async function executeBatch() {
+      const version = document.getElementById('uiVer').value;
+      const res = await fetch('/api/execute', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ version }) });
+      const d = await res.json();
+      document.getElementById('status').textContent = `${d.status}: processed ${d.records_processed} records on ${version}.`;
+      document.getElementById('panelContent').innerHTML = (d.logs || []).map(l =>
+        `<div class="row"><span>Row ${l.row}: ${l.record.name_input} ($${l.record.amount_input})</span><span class="badge MATCHED">${l.status}</span></div>`
+      ).join('');
+    }
+
+    init();
+  </script>
+</body>
+</html>
